@@ -182,13 +182,35 @@ function iniciaFB(){if(fbPronto)return fbPronto;fbPronto=(async()=>{await carreg
  try{await firebase.auth().getRedirectResult()}catch(e){FB.erro=e.code||e.message}})();fbPronto.catch(()=>{fbPronto=null});return fbPronto}
 async function entrar(){try{await iniciaFB()}catch(e){return aviso('Não consegui carregar a sincronização. Confira a internet e tente de novo.')}
  const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});
- try{await firebase.auth().signInWithPopup(p)}catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment','auth/web-storage-unsupported'].includes(e.code)){try{await firebase.auth().signInWithRedirect(p)}catch(e2){aviso('Não consegui entrar: '+(e2.code||e2.message))}}else if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')aviso('Não consegui entrar: '+(e.code||e.message))}}
+ try{await firebase.auth().signInWithPopup(p);render();aviso('Conectada! A partir de agora este aparelho sincroniza com os outros.')}catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment','auth/web-storage-unsupported'].includes(e.code)){try{await firebase.auth().signInWithRedirect(p)}catch(e2){aviso('Não consegui entrar: '+(e2.code||e2.message))}}else if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')aviso('Não consegui entrar: '+(e.code||e.message))}}
 async function sair(){try{if(window.firebase&&firebase.apps.length)await firebase.auth().signOut()}catch(e){}SY.conta=false;saveSY();FB.user=null;FB.estado='off';status()}
-function status(){if(V==='eu'&&!RS&&!ovEl)render()}
+const ERRMSG={'auth/invalid-credential':'E-mail ou senha incorretos.','auth/wrong-password':'E-mail ou senha incorretos.','auth/user-not-found':'Não existe conta com esse e-mail. Primeiro crie a senha no computador, entrando com o Google.','auth/invalid-email':'Esse e-mail não parece válido.','auth/too-many-requests':'Muitas tentativas. Espere alguns minutos e tente de novo.','auth/network-request-failed':'Sem internet. Tente de novo quando a conexão voltar.','auth/weak-password':'A senha precisa ter pelo menos 6 caracteres.','auth/requires-recent-login':'Por segurança, saia e entre de novo com o Google antes de criar a senha.','auth/provider-already-linked':'Essa conta já tem uma senha.','auth/credential-already-in-use':'Esse e-mail já tem outra conta com senha.','auth/email-already-in-use':'Esse e-mail já tem outra conta com senha.','auth/operation-not-allowed':'O login com e-mail e senha ainda não foi ativado no Firebase.'};
+const errTx=e=>ERRMSG[e&&e.code]||('Não consegui: '+((e&&(e.code||e.message))||'erro desconhecido'));
+function formEmail(){sheet(topo('Entrar com e-mail e senha')+`<p class="mut" style="margin:0 0 4px">Use o e-mail da sua conta Google e a senha que você criou no computador.</p>
+ <label class="f" for="lgE">E-mail</label><input class="in" id="lgE" type="email" autocomplete="username" inputmode="email" autocapitalize="off">
+ <label class="f" for="lgS">Senha</label><input class="in" id="lgS" type="password" autocomplete="current-password">
+ <p id="lgMsg" style="margin:10px 0 0;font-size:14px;color:#B0304F;min-height:1em"></p>
+ <button class="btn w" style="margin-top:8px" data-a="lgEntrar">Entrar</button>
+ <button class="del" style="width:100%;margin-top:8px;color:var(--peri);font-weight:700" data-a="lgEsqueci">Esqueci a senha</button>`)}
+async function entrarEmail(){const em=val('lgE'),se=(document.getElementById('lgS')||{}).value||'',msg=document.getElementById('lgMsg');if(!em||!se){msg.textContent='Preencha o e-mail e a senha.';return}
+ msg.style.color='#5D5773';msg.textContent='Entrando...';try{await iniciaFB()}catch(e){msg.style.color='#B0304F';msg.textContent='Não consegui carregar a sincronização. Confira a internet.';return}
+ try{await firebase.auth().signInWithEmailAndPassword(em,se);fechar();render();aviso('Conectada! A partir de agora este aparelho sincroniza com os outros.')}catch(e){msg.style.color='#B0304F';msg.textContent=errTx(e)}}
+async function esqueci(){const em=val('lgE'),msg=document.getElementById('lgMsg');if(!em){msg.textContent='Digite seu e-mail acima primeiro.';return}
+ try{await iniciaFB();await firebase.auth().sendPasswordResetEmail(em);msg.style.color='#2E7D57';msg.textContent='Se existir uma senha para esse e-mail, chegou uma mensagem para você criar uma nova.'}catch(e){msg.style.color='#B0304F';msg.textContent=errTx(e)}}
+const temSenha=()=>!!(FB.user&&FB.user.providerData&&FB.user.providerData.some(p=>p.providerId==='password'));
+function formSenha(){sheet(topo('Criar senha para o iPhone')+`<p class="mut" style="margin:0 0 4px">A senha fica ligada a esta mesma conta (${esc(FB.user.email||'')}). No iPhone e no iPad, você entra com esse e-mail e essa senha.</p>
+ <label class="f" for="sn1">Nova senha (mínimo 6 caracteres)</label><input class="in" id="sn1" type="password" autocomplete="new-password">
+ <label class="f" for="sn2">Repita a senha</label><input class="in" id="sn2" type="password" autocomplete="new-password">
+ <p id="snMsg" style="margin:10px 0 0;font-size:14px;color:#B0304F;min-height:1em"></p>
+ <button class="btn w" style="margin-top:8px" data-a="snSalvar">Criar senha</button>`)}
+async function salvaSenha(){const a=(document.getElementById('sn1')||{}).value||'',b=(document.getElementById('sn2')||{}).value||'',msg=document.getElementById('snMsg');
+ if(a.length<6){msg.textContent='A senha precisa ter pelo menos 6 caracteres.';return}if(a!==b){msg.textContent='As duas senhas não são iguais.';return}
+ try{const u=firebase.auth().currentUser;if(temSenha())await u.updatePassword(a);else await u.linkWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,a));await u.reload();FB.user=firebase.auth().currentUser;fechar();render();aviso('Senha criada! No iPhone, vá em Ajustes e toque em "Entrar com e-mail e senha".')}catch(e){msg.textContent=errTx(e)}}
+function status(){if((V==='eu'||!S.modulos.length)&&!RS&&!ovEl)render()}
 function syncHTML(){const off=!navigator.onLine;
- if(!FB.user)return `<p class="mut" style="margin:6px 0 12px">Entre com sua conta Google para manter o celular e o iPad sempre iguais. ${SY.conta?'Conectando...':''}</p><button class="btn w" data-a="entrar">Entrar com Google</button>`;
+ if(!FB.user)return `<p class="mut" style="margin:6px 0 12px">Entre com sua conta Google para manter o celular e o iPad sempre iguais. ${SY.conta?'Conectando...':''}</p><button class="btn w" data-a="entrarEm">Entrar com e-mail e senha</button><button class="btn sec2 w" style="margin-top:10px" data-a="entrar">Entrar com Google</button><p class="mut" style="margin:10px 0 0">No iPhone e no iPad instalados, use e-mail e senha. O Google funciona no computador.</p>`;
  const st=off?'Sem internet: as mudanças sobem quando a conexão voltar.':FB.estado==='sinc'?'Sincronizando...':FB.estado==='erro'?(FB.erro==='permission-denied'?'Sem permissão: confira as regras do Firestore.':'Erro ao sincronizar ('+esc(FB.erro)+').'):'Tudo sincronizado'+(FB.ultimo?' às '+new Date(FB.ultimo).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'')+'.';
- return `<p class="mut" style="margin:6px 0 4px">Conectada como <b>${esc(FB.user.email||'')}</b></p><p style="margin:0 0 12px;font-size:14px;font-weight:600;color:${FB.estado==='erro'?'#B0304F':'#2E7D57'}">${st}</p>${FB.estado==='erro'?'<button class="btn w" data-a="ressinc" style="margin-bottom:10px">Tentar de novo</button>':''}<button class="btn sec2 w" data-a="sair">Sair da conta</button><p class="mut" style="margin:10px 0 0">Ao sair, os dados continuam neste aparelho.</p>`}
+ return `<p class="mut" style="margin:6px 0 4px">Conectada como <b>${esc(FB.user.email||'')}</b></p><p style="margin:0 0 12px;font-size:14px;font-weight:600;color:${FB.estado==='erro'?'#B0304F':'#2E7D57'}">${st}</p>${FB.estado==='erro'?'<button class="btn w" data-a="ressinc" style="margin-bottom:10px">Tentar de novo</button>':''}<button class="btn sec2 w" style="margin-bottom:10px" data-a="criaSenha">${temSenha()?'Trocar a senha do iPhone':'Criar senha para o iPhone'}</button><button class="btn sec2 w" data-a="sair">Sair da conta</button><p class="mut" style="margin:10px 0 0">Ao sair, os dados continuam neste aparelho.</p>`}
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -304,9 +326,10 @@ function vBemvinda(){
  <section class="card hero"><h2>Bem-vinda à Rota Clínica</h2><p style="margin:8px 0 0;font-size:14px;color:#2E2843">Sua rota ainda está vazia. Importe o arquivo de configuração com seus módulos e datas, ou monte tudo do zero nos Ajustes.</p></section>
  <label class="btn w" style="display:flex;align-items:center;justify-content:center;margin-bottom:10px">Importar arquivo de configuração<input type="file" accept=".json,application/json" id="eFile" hidden></label>
  <button class="btn sec2 w" style="margin-bottom:10px" data-a="colarPacote">Colar configuração</button>
- <button class="btn sec2 w" style="margin-bottom:10px" data-a="entrar">Já uso em outro aparelho: entrar com Google</button>
+ <button class="btn sec2 w" style="margin-bottom:10px" data-a="entrarEm">Já uso em outro aparelho: entrar com e-mail e senha</button>
+ <button class="btn sec2 w" style="margin-bottom:10px" data-a="entrar">Entrar com Google (no computador)</button>
  <button class="btn sec2 w" data-a="ir" data-v="eu">Montar do zero nos Ajustes</button>
- <div class="note" style="margin-top:14px">Tudo o que você colocar aqui fica guardado só neste aparelho.</div>`;
+ <div class="note" style="margin-top:14px">${FB.user?'Conectada como <b>'+esc(FB.user.email||'')+'</b>. Ainda não há nada salvo na sua conta: importe a configuração aqui ou entre primeiro no aparelho onde estão seus dados.':'Tudo o que você colocar aqui fica guardado só neste aparelho.'}</div>`;
 }
 function vAgenda(){
  if(!CAL){const d=pd(SEL);CAL=[d.getFullYear(),d.getMonth()]}
@@ -501,7 +524,7 @@ function onClick(e){
   colarPacote(){sheet(topo('Colar pacote de conteúdo')+`<p class="mut" style="margin:0">Cole aqui o pacote que o Claude preparar a partir dos seus materiais.</p><textarea class="in" id="pkTx" style="min-height:200px;font-size:13px"></textarea><button class="btn w" style="margin-top:12px" data-a="salvaPacote">Importar</button>`)},
   salvaPacote(){const t=val('pkTx');fechar();importar(t)},
   copiar(){const t=document.getElementById('bkTx');try{navigator.clipboard.writeText(t.value).then(()=>b.textContent='Copiado!',()=>{t.select()})}catch(e){t.select()}},
-  entrar(){entrar()},sair(){sair()},ressinc(){FB.estado='sinc';status();sincroniza().catch(e=>{FB.estado='erro';FB.erro=e.code||e.message;status()})},
+  entrar(){entrar()},entrarEm(){formEmail()},lgEntrar(){entrarEmail()},lgEsqueci(){esqueci()},criaSenha(){formSenha()},snSalvar(){salvaSenha()},sair(){sair()},ressinc(){FB.estado='sinc';status();sincroniza().catch(e=>{FB.estado='erro';FB.erro=e.code||e.message;status()})},
   zerar(){confirma('Apagar todos os dados deste aparelho? Faça um backup antes. Se estiver conectada, você sai da conta e os dados da nuvem não são apagados.',async()=>{await sair();aplicando=true;S=def();save();aplicando=false;SY={at:{},h:{},dev:SY.dev};saveSY();location.reload()})}
  };
  if(acts[a]){e.preventDefault();acts[a]()}
